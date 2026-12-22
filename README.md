@@ -22,6 +22,7 @@
 | ダッシュボード | KPI 8種（前期間との比較）、グラフ6種、本日の予約、実データの基準を満たしたときだけ出すインサイト |
 | 分析 | 売上分析、無断キャンセル分析（母数と期間を明記、推定機会損失）、リピート率分析（30・60・90日コホート）、スタッフ別 |
 | スマート空き枠提案 | 10の判定条件を満たす枠を探し、4項目の重み付きスコアでランキング。計算値から作るおすすめ理由、候補から予約登録 |
+| 本番の運用 | 運営者の画面（お客さまの追加・お試し期限・契約・停止）、パスワード設定リンクでの招待、メンバー管理、パスワード変更、全データの書き出し（ZIP）、暗号化した毎日のバックアップ（[docs/operations.md](docs/operations.md)） |
 | デモ | 登録なしで訪問者専用の4業種の店舗を生成。立場の切り替え・初期化・24時間で自動削除。公開予約の見本は毎日作り直す |
 
 すべての数値・インサイト・おすすめ理由は、実際の予約データから計算しています。AI API は使っていません。
@@ -55,6 +56,7 @@ Supabase（PostgreSQL・Auth）／FullCalendar／Recharts／React Hook Form／Zo
 - [docs/features.md](docs/features.md) … 画面とルーティング、各 Phase で実装したもの、指標の定義
 - [docs/demo.md](docs/demo.md) … デモの使い方とデータの内容
 - [docs/deployment.md](docs/deployment.md) … 公開手順（Vercel ＋ Supabase）
+- [docs/operations.md](docs/operations.md) … お客さまに提供する本番の運用（デモとの分離・お客さまの追加・お試し期限・データの返却・メール・バックアップ）
 
 ## セットアップ（ローカル）
 
@@ -95,6 +97,8 @@ npm run lint && npm run typecheck && npm run build
 | tests/db/booking-conflict.test.ts | 同じスタッフ・設備の重複、バッファ時間、キャンセルの扱い、同時予約 |
 | tests/db/analytics.test.ts | 売上・無断キャンセル率・リピート率・コホートを手計算と照合、スタッフの立場での集計範囲 |
 | tests/db/rls.test.ts | テナント間のアクセス制限、役割ごとの読み書き、未ログインの拒否 |
+| tests/db/accounts.test.ts | お客さまの企業の作成、パスワード設定リンク、メンバー招待、お試し期限・停止での受付停止、全データの書き出し |
+| tests/unit/export.test.ts | CSV・ZIP の形式、メールの差出人 |
 | tests/db/public-booking.test.ts | 公開予約の空き枠・確定・変更・キャンセル、トークン、通知の重複防止 |
 | tests/e2e/*.spec.ts | デモ・権限・予約・公開予約・分析・空き枠提案の画面操作（PC とスマートフォン） |
 

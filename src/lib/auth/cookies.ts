@@ -4,3 +4,5 @@ export const SESSION_COOKIE = "rf_session";
 export const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 /** 選択中の店舗（値は店舗 ID。アクセスできるかは毎回サーバーで確かめる） */
 export const LOCATION_COOKIE = "rf_location";
+/** 運営者（Nexunoa）の画面のログイン */
+export const OPERATOR_COOKIE = "rf_operator";

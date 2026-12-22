@@ -21,7 +21,13 @@ export type LocationRef = {
   memberId: string;
   displayName: string;
   isDemo: boolean;
+  planStatus: PlanStatus;
+  trialEndsAt: Date | null;
+  /** お試し期限内か契約中（false なら管理画面を止め、全データの書き出しだけできる） */
+  usable: boolean;
 };
+
+export type PlanStatus = "trial" | "active" | "suspended" | "cancelled";
 
 export type AppContext = {
   userId: string;
@@ -37,6 +43,9 @@ export type AppContext = {
   /** ログイン中の利用者に結び付いたスタッフ（staff の「自分の予約」の判定） */
   staffIds: string[];
   isDemo: boolean;
+  planStatus: PlanStatus;
+  trialEndsAt: Date | null;
+  usable: boolean;
 };
 
 /** ログイン中の利用者 ID（アプリのセッション → Supabase Auth の順に確かめる） */
@@ -54,9 +63,11 @@ async function loadLocations(tx: Tx, userId: string): Promise<{ locations: Locat
   const rows = await tx<{
     id: string; organization_id: string; organization_name: string; name: string; slug: string; industry: string;
     timezone: string; role: MemberRole; member_id: string; display_name: string; is_demo: boolean;
+    plan_status: PlanStatus; trial_ends_at: Date | null; usable: boolean;
   }[]>`
     select l.id, l.organization_id, o.name organization_name, l.name, l.slug, l.industry, l.timezone,
-           m.role, m.id member_id, m.display_name, o.is_demo
+           m.role, m.id member_id, m.display_name, o.is_demo, o.plan_status, o.trial_ends_at,
+           public.organization_usable(o.plan_status, o.trial_ends_at) usable
       from public.organization_members m
       join public.organizations o on o.id = m.organization_id
       join public.locations l on l.organization_id = o.id and l.is_active
@@ -67,6 +78,7 @@ async function loadLocations(tx: Tx, userId: string): Promise<{ locations: Locat
     locations: rows.map((r) => ({
       id: r.id, organizationId: r.organization_id, organizationName: r.organization_name, name: r.name, slug: r.slug,
       industry: r.industry, timezone: r.timezone, role: r.role, memberId: r.member_id, displayName: r.display_name, isDemo: r.is_demo,
+      planStatus: r.plan_status, trialEndsAt: r.trial_ends_at, usable: r.usable,
     })),
     staffIds: staff.map((s) => s.id),
   };
@@ -91,13 +103,17 @@ export const getContext = cache(async (): Promise<AppContext | null> => {
     memberId: location.memberId,
     staffIds,
     isDemo: location.isDemo,
+    planStatus: location.planStatus,
+    trialEndsAt: location.trialEndsAt,
+    usable: location.usable,
   };
 });
 
-/** 画面用：ログインしていなければログイン画面へ */
-export async function requireContext(): Promise<AppContext> {
+/** 画面用：ログインしていなければログイン画面へ。お試し期限切れ・停止中なら案内の画面へ */
+export async function requireContext(options: { allowStopped?: boolean } = {}): Promise<AppContext> {
   const ctx = await getContext();
   if (!ctx) redirect("/login");
+  if (!ctx.usable && !options.allowStopped) redirect("/stopped");
   return ctx;
 }
 
@@ -114,10 +130,16 @@ export class AuthError extends Error {
   }
 }
 
-/** Server Actions・Route Handler 用：権限がなければ例外（画面遷移はしない） */
-export async function authorize(permission?: Permission): Promise<AppContext> {
+export const STOPPED_MESSAGE = "ご利用期間が終了しているため、この操作はできません。続けてご利用になる場合は、提供元までご連絡ください。";
+
+/**
+ * Server Actions・Route Handler 用：権限がなければ例外（画面遷移はしない）。
+ * お試し期限切れ・停止中の企業は、allowStopped を付けた処理（全データの書き出し・パスワード変更など）以外を止める。
+ */
+export async function authorize(permission?: Permission, options: { allowStopped?: boolean } = {}): Promise<AppContext> {
   const ctx = await getContext();
   if (!ctx) throw new AuthError("ログインしてください", 401);
+  if (!ctx.usable && !options.allowStopped) throw new AuthError(STOPPED_MESSAGE, 403);
   if (permission && !can(ctx.role, permission)) throw new AuthError("この操作を行う権限がありません", 403);
   return ctx;
 }

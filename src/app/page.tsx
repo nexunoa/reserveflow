@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { CalendarCheck2, ChartColumn, Clock3, Dumbbell, HandHeart, ShieldCheck, Scissors, Sparkles, Building } from "lucide-react";
 import { Logo } from "@/components/layout/logo";
 import { DemoStartButton } from "@/components/marketing/demo-start";
 import { Button } from "@/components/ui/button";
+import { serverEnv } from "@/lib/env";
 
 const DEMOS = [
   { industry: "beauty_salon", icon: Scissors, title: "美容室", text: "スタイリスト5名・カット／カラーなど8メニュー", slug: "demo-salon" },
@@ -20,6 +22,8 @@ const FEATURES = [
 ];
 
 export default function Home() {
+  // 本番（お客さまに提供する環境）ではデモを出さず、ログイン画面から始める
+  if (serverEnv.appMode === "production") redirect("/login");
   return (
     <div className="min-h-dvh bg-background">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">

@@ -1,0 +1,75 @@
+name: Backup
+
+# 本番の DB を毎日バックアップする（日本時間 4:30）。手動でも Actions → Backup → Run workflow で実行できる。
+#   * リポジトリの Secret に BACKUP_DATABASE_URL（本番 DB の接続文字列）と BACKUP_PASSPHRASE（暗号化の合言葉）を登録すると動く。
+#     登録していなければ何もしない（公開デモには使わない）。
+#   * pg_dump の結果を AES-256 で暗号化してから、Actions の Artifact に 30 日間保存する。
+#     このリポジトリは公開なので、暗号化しないまま置いてはいけない。合言葉が無いと誰も中身を読めない。
+#   * 戻し方は docs/operations.md。
+
+on:
+  schedule:
+    - cron: "30 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Check settings
+        id: check
+        run: |
+          if [ -z "$BACKUP_DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::notice::BACKUP_DATABASE_URL と BACKUP_PASSPHRASE が未登録のため、バックアップは行いません"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ ${#BACKUP_PASSPHRASE} -lt 20 ]; then
+            echo "::error::BACKUP_PASSPHRASE は20文字以上にしてください"
+            exit 1
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install pg_dump 17
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Dump and encrypt
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          stamp=$(TZ=Asia/Tokyo date +%Y%m%d-%H%M)
+          mkdir -p backup
+          # Supabase の auth スキーマも含めて丸ごと（ログインのパスワードのハッシュも戻せるように）
+          /usr/lib/postgresql/17/bin/pg_dump "$BACKUP_DATABASE_URL" --format=custom --no-owner --no-privileges \
+            | gpg --batch --yes --symmetric --cipher-algo AES256 --pinentry-mode loopback \
+                  --passphrase-fd 3 3<<<"$BACKUP_PASSPHRASE" -o "backup/reserveflow-${stamp}.dump.gpg"
+          size=$(stat -c %s "backup/reserveflow-${stamp}.dump.gpg")
+          if [ "$size" -lt 1024 ]; then echo "::error::バックアップが小さすぎます（${size} バイト）"; exit 1; fi
+          echo "バックアップ：reserveflow-${stamp}.dump.gpg（${size} バイト）" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reserveflow-backup-${{ github.run_id }}
+          path: backup/
+          retention-days: 30
+          if-no-files-found: error

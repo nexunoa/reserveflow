@@ -14,7 +14,25 @@ function positiveInt(name: string, fallback: number): number {
 
 export type AuthProvider = "supabase" | "local";
 
+export type AppMode = "demo" | "production";
+
 export const serverEnv = {
+  /**
+   * demo：ポートフォリオの公開デモ（登録なしのデモ環境・見本の企業を作る。既定）
+   * production：お客さまに提供する本番（デモ・見本を作らず、トップはログイン画面へ）
+   */
+  get appMode(): AppMode {
+    return process.env.APP_MODE === "production" ? "production" : "demo";
+  },
+  /** 運営者（Nexunoa）の画面 /operator のパスワード（16文字以上。未設定なら運営者の画面は使えない） */
+  get operatorPassword(): string {
+    const v = process.env.OPERATOR_PASSWORD ?? "";
+    return v.length >= 16 ? v : "";
+  },
+  /** お試しの日数（運営者の画面でお客さまを作るときの既定） */
+  get trialDays() {
+    return positiveInt("TRIAL_DAYS", 14);
+  },
   get databaseUrl() {
     return required("DATABASE_URL");
   },

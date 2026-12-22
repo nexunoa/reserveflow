@@ -31,11 +31,11 @@ export async function getPublicLocation(sql: Db, slug: string): Promise<PublicLo
   const [l] = await sql<{
     id: string; organization_id: string; slug: string; name: string; industry: string; phone: string | null; email: string | null; address: string | null;
     logo_url: string | null; timezone: string; public_booking_enabled: boolean; staff_selection: PublicLocation["staffSelection"];
-    max_advance_days: number; min_lead_minutes: number; cancel_deadline_hours: number; cancellation_policy: string; is_demo: boolean;
+    max_advance_days: number; min_lead_minutes: number; cancel_deadline_hours: number; cancellation_policy: string; is_demo: boolean; usable: boolean;
   }[]>`
     select l.id, l.organization_id, l.slug, l.name, l.industry, l.phone, l.email, l.address, l.logo_url, l.timezone,
            t.public_booking_enabled, t.staff_selection, t.max_advance_days, t.min_lead_minutes, t.cancel_deadline_hours, t.cancellation_policy,
-           (o.is_demo or o.is_showcase) is_demo
+           (o.is_demo or o.is_showcase) is_demo, public.organization_usable(o.plan_status, o.trial_ends_at) usable
       from public.locations l
       join public.tenant_settings t on t.location_id = l.id
       join public.organizations o on o.id = l.organization_id
@@ -47,7 +47,8 @@ export async function getPublicLocation(sql: Db, slug: string): Promise<PublicLo
     select id, name, title, color from public.staff where location_id = ${l.id} and is_active order by sort_order, name`;
   return {
     id: l.id, organizationId: l.organization_id, slug: l.slug, name: l.name, industry: l.industry, phone: l.phone, email: l.email, address: l.address,
-    logoUrl: l.logo_url, timezone: l.timezone, enabled: l.public_booking_enabled, staffSelection: l.staff_selection,
+    logoUrl: l.logo_url, timezone: l.timezone, // お試し期限切れ・停止中の企業は、新しい予約と変更を受け付けない
+    enabled: l.public_booking_enabled && l.usable, staffSelection: l.staff_selection,
     maxAdvanceDays: l.max_advance_days, minLeadMinutes: l.min_lead_minutes, cancelDeadlineHours: l.cancel_deadline_hours,
     cancellationPolicy: l.cancellation_policy, isDemo: l.is_demo,
     services: services
@@ -223,6 +224,7 @@ export async function rescheduleManagedBooking(
   const b = await findManagedBooking(sql, loc, token, now);
   if (!b) throw new PublicBookingError("予約が見つかりません", 404);
   if (!b.canChange) throw new PublicBookingError(b.reasonIfLocked!, 409);
+  if (!loc.enabled) throw new PublicBookingError("現在、Web での予約の変更を受け付けていません。お電話でお問い合わせください。", 403);
   if (input.staffId && !loc.staff.some((s) => s.id === input.staffId)) throw new PublicBookingError("このスタッフは選べません", 404);
   try {
     await sql.begin(async (tx) => {

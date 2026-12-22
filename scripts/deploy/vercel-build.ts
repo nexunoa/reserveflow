@@ -6,7 +6,10 @@
  *   2. マイグレーション（supabase/migrations の未適用分）。
  *      Supabase なら auth スキーマがあるのでそのまま、auth スキーマの無い PostgreSQL（Neon など）なら
  *      先に db/local/supabase-shim.sql（Supabase の土台の再現）を適用する。
- *   3. 見本の企業（公開予約ページ /book/demo-salon など）を今日基準で作り直す
+ *   3. 見本の企業（公開予約ページ /book/demo-salon など）を今日基準で作り直す（APP_MODE=demo のときだけ）
+ *
+ * APP_MODE=production（お客さまに提供する本番）では見本を作らない。デモ用の DB をつないだまま本番にしないよう、
+ * 見本の企業が入っている DB ならビルドを止める。
  * プレビューや手元のビルドでは DB に触らない。
  */
 import postgres from "postgres";
@@ -23,6 +26,10 @@ function requireEnv(): string[] {
   if (e.AUTH_PROVIDER === "supabase" && (!e.NEXT_PUBLIC_SUPABASE_URL || !e.NEXT_PUBLIC_SUPABASE_ANON_KEY)) {
     problems.push("NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY：AUTH_PROVIDER=supabase のときに必要");
   }
+  if (e.APP_MODE === "production" && (e.OPERATOR_PASSWORD ?? "").length < 16) {
+    problems.push("OPERATOR_PASSWORD：16文字以上のランダムな値（運営者の画面 /operator でお客さまを追加するためのパスワード）");
+  }
+  if (e.OPERATOR_PASSWORD && e.OPERATOR_PASSWORD.length < 16) problems.push("OPERATOR_PASSWORD：設定する場合は16文字以上");
   if (e.SEED_LOGIN_PASSWORD && e.SEED_LOGIN_PASSWORD.length < 12) problems.push("SEED_LOGIN_PASSWORD：設定する場合は12文字以上");
   return problems;
 }
@@ -53,6 +60,15 @@ async function main() {
     }
     console.log(`[vercel-build] マイグレーション（${has_auth ? "Supabase の auth スキーマを利用" : "auth スキーマが無いため土台を作成"}）`);
     await migrate(sql, { local: !has_auth, log: (line) => console.log(`[vercel-build] ${line}`) });
+    if (process.env.APP_MODE === "production") {
+      const [{ demo }] = await sql<{ demo: number }[]>`select count(*)::int demo from public.organizations where is_demo or is_showcase`;
+      if (demo > 0) {
+        console.error("[vercel-build] APP_MODE=production ですが、この DB にはデモ・見本の企業があります。本番にはデモと別の新しい DB を使ってください。");
+        process.exit(1);
+      }
+      console.log("[vercel-build] 本番（APP_MODE=production）のため、見本の企業は作りません");
+      return;
+    }
     const started = Date.now();
     await rebuildShowcase(sql, { password: process.env.SEED_LOGIN_PASSWORD || undefined });
     console.log(`[vercel-build] 見本の企業を作り直しました（${Date.now() - started}ms）`);

@@ -4,7 +4,7 @@ import { buildCsp, createNonce } from "@/lib/security/csp";
 import { SESSION_COOKIE, SESSION_TOKEN_PATTERN } from "@/lib/auth/cookies";
 
 /** ログインなしで開ける画面・API */
-const PUBLIC_PATHS = ["/", "/login", "/demo", "/book", "/api/public", "/api/cron"];
+const PUBLIC_PATHS = ["/", "/login", "/demo", "/book", "/api/public", "/api/cron", "/setup", "/operator"];
 
 function isPublic(path: string): boolean {
   return PUBLIC_PATHS.some((p) => path === p || (p !== "/" && path.startsWith(`${p}/`)));
