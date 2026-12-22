@@ -14,6 +14,7 @@ import { runAction, UserFacingError, type ActionResult } from "./result";
 /** 「デモを体験」：訪問者専用の環境を作り、オーナーとしてログインした状態にする */
 export async function startDemo(industry?: string): Promise<ActionResult> {
   const result = await runAction(async () => {
+    if (serverEnv.appMode === "production") throw new UserFacingError("この環境ではデモを作成できません");
     const sql = db();
     const [active] = await sql<{ n: number }[]>`select count(*)::int n from app_private.demo_sessions where expires_at > now()`;
     if (active.n >= serverEnv.demoMaxActive) {

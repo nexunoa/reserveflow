@@ -9,6 +9,7 @@ const MAX_ATTEMPTS = 3;
 type PendingEvent = {
   event_id: string; organization_id: string; type: NotificationType; payload: NotificationPayload; booking_id: string | null;
   slug: string; has_token: boolean; policy: string | null; is_demo: boolean; is_showcase: boolean;
+  usable: boolean; location_name: string; location_email: string | null;
 };
 
 /**
@@ -20,7 +21,8 @@ export async function processNotifications(sql: Sql, options: { organizationId?:
   const limit = options.limit ?? 50;
   const events = await sql<PendingEvent[]>`
     select e.id event_id, e.organization_id, e.type, e.payload, e.booking_id, l.slug,
-           (b.manage_token_hash is not null) has_token, t.cancellation_policy policy, o.is_demo, o.is_showcase
+           (b.manage_token_hash is not null) has_token, t.cancellation_policy policy, o.is_demo, o.is_showcase,
+           public.organization_usable(o.plan_status, o.trial_ends_at) usable, l.name location_name, l.email location_email
       from public.notification_events e
       join public.locations l on l.id = e.location_id
       join public.organizations o on o.id = e.organization_id
@@ -51,8 +53,15 @@ export async function processNotifications(sql: Sql, options: { organizationId?:
       await sql`update public.notification_deliveries set status = 'skipped', last_error = 'メールアドレスが登録されていません', updated_at = now() where id = ${claimed.id}`;
       continue;
     }
+    if (!e.usable) {
+      await sql`update public.notification_deliveries set status = 'skipped', last_error = 'ご利用期間外のため送信していません', updated_at = now() where id = ${claimed.id}`;
+      continue;
+    }
     const adapter = pickAdapter({ isDemo: e.is_demo, isShowcase: e.is_showcase });
-    const result = await adapter.send({ to: message.to, subject: message.subject, text: message.text });
+    // 差出人の名前は店舗名、返信先は店舗のメールアドレス（お客様の返信が店舗に届くように）
+    const result = await adapter.send({
+      to: message.to, subject: message.subject, text: message.text, fromName: e.location_name, replyTo: e.location_email,
+    });
     await sql`update public.notification_deliveries
        set status = ${result.status}, provider = ${result.provider}, last_error = ${result.error ?? null},
            sent_at = ${result.status === "failed" ? null : new Date()}, updated_at = now()

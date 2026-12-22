@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { cleanupExpiredDemos } from "@/lib/demo/create";
 import { rebuildShowcase } from "@/lib/demo/showcase";
+import { serverEnv } from "@/lib/env";
 import { rejectUnlessCron } from "@/lib/security/cron";
 
 export const maxDuration = 60;
@@ -16,6 +17,11 @@ export async function GET(req: NextRequest) {
   if (rejected) return rejected;
   const sql = db();
   const deleted = await cleanupExpiredDemos(sql);
-  await rebuildShowcase(sql);
-  return NextResponse.json({ deletedDemoSessions: deleted, showcaseRebuilt: true });
+  // 期限切れ・使用済みのパスワード設定リンクと運営者のログインも片付ける
+  await sql`delete from app_private.setup_tokens where expires_at < now() - interval '30 days'`;
+  await sql`delete from app_private.operator_sessions where expires_at < now()`;
+  // 本番（お客さまに提供する環境）には見本の企業を作らない
+  const rebuild = serverEnv.appMode !== "production";
+  if (rebuild) await rebuildShowcase(sql);
+  return NextResponse.json({ deletedDemoSessions: deleted, showcaseRebuilt: rebuild });
 }

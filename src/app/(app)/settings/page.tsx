@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ExternalLink } from "lucide-react";
+import { Download, ExternalLink, UsersRound } from "lucide-react";
 import { PageHeader } from "@/components/common/page-header";
 import { BookingRulesForm } from "@/components/settings/booking-rules-form";
 import { BusinessHoursForm } from "@/components/settings/business-hours-form";
@@ -27,7 +27,18 @@ export default async function SettingsPage() {
   if (!settings) notFound();
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="店舗設定" description={`${settings.location.name} の基本情報・営業時間・予約受付のルール・顧客セグメントの基準・空き枠提案の重みを設定します。`} />
+      <PageHeader
+        title="店舗設定"
+        description={`${settings.location.name} の基本情報・営業時間・予約受付のルール・顧客セグメントの基準・空き枠提案の重みを設定します。`}
+        actions={(
+          <>
+            <Button variant="outline" size="sm" asChild><Link href="/settings/members"><UsersRound aria-hidden />メンバー（ログイン）</Link></Button>
+            <Button variant="outline" size="sm" asChild>
+              <a href="/api/export" download title="すべての店舗の予約・顧客・設定を、表ごとの CSV にまとめて保存します"><Download aria-hidden />全データを書き出す</a>
+            </Button>
+          </>
+        )}
+      />
       <Tabs defaultValue="info">
         <TabsList className="max-w-full overflow-x-auto">
           <TabsTrigger value="info">店舗情報</TabsTrigger>

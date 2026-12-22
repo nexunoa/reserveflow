@@ -4,7 +4,7 @@ import { serverEnv } from "@/lib/env";
 /**
  * 通知の送信手段。メールサービスを替えるときはこの形の実装を追加して pickAdapter で選ぶ。
  */
-export type OutgoingMessage = { to: string; subject: string; text: string };
+export type OutgoingMessage = { to: string; subject: string; text: string; fromName?: string | null; replyTo?: string | null };
 export type SendResult = { status: "sent" | "demo" | "failed"; provider: string; error?: string };
 export interface NotificationAdapter {
   readonly name: string;
@@ -28,7 +28,13 @@ export function resendAdapter(apiKey: string, from: string): NotificationAdapter
         const res = await fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-          body: JSON.stringify({ from, to: [message.to], subject: message.subject, text: message.text }),
+          body: JSON.stringify({
+            from: senderAddress(from, message.fromName),
+            to: [message.to],
+            subject: message.subject,
+            text: message.text,
+            ...(message.replyTo ? { reply_to: [message.replyTo] } : {}),
+          }),
           signal: AbortSignal.timeout(10_000),
         });
         if (!res.ok) return { status: "failed", provider: "resend", error: `HTTP ${res.status}` };
@@ -38,6 +44,16 @@ export function resendAdapter(apiKey: string, from: string): NotificationAdapter
       }
     },
   };
+}
+
+/**
+ * 差出人。NOTIFY_FROM_EMAIL がアドレスだけ（例：noreply@example.com）なら、店舗名を表示名に付ける。
+ * 「名前 <アドレス>」の形で設定されていれば、そのまま使う。
+ */
+export function senderAddress(from: string, name?: string | null): string {
+  if (from.includes("<") || !name) return from;
+  const safe = name.replace(/["\\<>\r\n]/g, "").trim().slice(0, 60);
+  return safe ? `"${safe}" <${from}>` : from;
 }
 
 /** デモ・見本の企業は架空の宛先なので、設定があっても送信しない */
